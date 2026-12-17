@@ -1,0 +1,36 @@
+name: Update G2B Ulsan Dashboard Data
+
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fetch-and-update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 저장소 코드 불러오기
+        uses: actions/checkout@v4
+
+      - name: Python 환경 설정
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: 필수 패키지 설치
+        run: pip install requests
+
+      - name: 공공데이터포털 API 데이터 수집 실행
+        env:
+          G2B_API_KEY: ${{ secrets.G2B_API_KEY }}
+        run: python fetch_g2b.py
+
+      - name: 변경된 data.json 자동 커밋 및 푸시
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+          git add data.json
+          git diff --staged --quiet || (git commit -m "chore: update g2b data.json [skip ci]" && git push)
