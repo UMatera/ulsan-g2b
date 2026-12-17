@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 
 SERVICE_KEY = os.environ.get("G2B_API_KEY")
-BASE_URL = "https://apis.data.go.kr/1240000/al/ShoppingMallPrdctInfoService/getDlvrReqDtlInfoList"
+BASE_URL = "https://apis.data.go.kr/1230000/at/ShoppingMallPrdctInfoService/getDlvrReqDtlInfoList"
 
 KST = timezone(timedelta(hours=9))
 now_kst = datetime.now(KST)
