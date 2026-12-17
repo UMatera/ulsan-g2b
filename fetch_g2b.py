@@ -32,6 +32,7 @@ def fetch_all_pages():
             "dminsttNm": REGION_FILTER,
         }
         resp = requests.get(BASE_URL, params=params, timeout=30)
+        if not resp.ok: print("서버 응답:", resp.text)
         resp.raise_for_status()
         data = resp.json()
 
