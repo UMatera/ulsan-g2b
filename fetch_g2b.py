@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from collections import defaultdict
 
 SERVICE_KEY = os.environ.get("G2B_API_KEY")
-BASE_URL = "https://apis.data.go.kr/1230000/at/ShoppingMallPrdctInfoService/getDlvrReqDtlInfoList"
+BASE_URL = "https://apis.data.go.kr/1240000/al/ShoppingMallPrdctInfoService/getDlvrReqDtlInfoList"
 
 KST = timezone(timedelta(hours=9))
 now_kst = datetime.now(KST)
@@ -56,8 +56,12 @@ def fetch_all_pages():
 
 def build_dashboard_json(raw_items):
     company_map = defaultdict(lambda: {
-        "업체명": "", "net_amount": 0, "gross_amount": 0,
-        "count": 0, "projects_set": set(), "location": "",
+        "업체명": "",
+        "net_amount": 0,
+        "gross_amount": 0,
+        "count": 0,
+        "projects_set": set(),
+        "location": ""
     })
     recent_records = []
 
@@ -66,7 +70,7 @@ def build_dashboard_json(raw_items):
         inst = row.get("dminsttNm") or row.get("수요기관") or ""
         req_name = row.get("dlvrReqNm") or row.get("납품요구명") or ""
         req_date = str(row.get("dlvrReqRcptDate") or row.get("납품요구일자") or "").replace("-", "")[:8]
-        loc = row.get("rgnNm") or row.get("계약시점 업체소재시군구") or ""
+        loc = row.get("rgnNm") or row.get("계약상대자 업체소재지") or ""
 
         qty = float(row.get("prdctQty") or row.get("납품수량") or 0)
         unit_price = float(row.get("prdctUprc") or row.get("납품단가") or 0)
@@ -87,7 +91,7 @@ def build_dashboard_json(raw_items):
         recent_records.append({
             "납품요구일자": int(req_date) if req_date.isdigit() else 0,
             "업체명": name,
-            "계약시점 업체소재시군구": loc,
+            "계약상대자 업체소재지": loc,
             "수요기관": inst,
             "납품요구명": req_name,
             "계약단가": f"{int(unit_price):,}",
@@ -111,4 +115,24 @@ def build_dashboard_json(raw_items):
         "projects": len(c["projects_set"]),
         "location": c["location"],
     } for c in company_map.values()]
-    companies.sort(key=lambda x: x["
+
+    companies.sort(key=lambda x: x["net_amount"], reverse=True)
+    recent_records.sort(key=lambda x: x["납품요구일자"], reverse=True)
+
+    return {
+        "updated_at": now_kst.strftime("%Y-%m-%d %H:%M:%S"),
+        "period": f"{START_DATE[:4]}-{START_DATE[4:6]}-{START_DATE[6:]} ~ {END_DATE[:4]}-{END_DATE[4:6]}-{END_DATE[6:]}",
+        "total_count": len(raw_items),
+        "companies": companies,
+        "recent_records": recent_records,
+    }
+
+def main():
+    raw_items = fetch_all_pages()
+    result = build_dashboard_json(raw_items)
+    with open("data.json", "w", encoding="utf-8") as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+    print(f"data.json 저장 완료 (총 {len(raw_items)}건, 업체 {len(result['companies'])}곳)")
+
+if __name__ == "__main__":
+    main()
