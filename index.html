@@ -60,7 +60,6 @@
             <input id="rememberMe" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
             로그인 상태 유지
           </label>
-          <span class="text-xs text-slate-400">기본: ulsan / 2027</span>
         </div>
         <p id="loginError" class="text-sm text-red-600 font-medium hidden">아이디 또는 비밀번호가 올바르지 않습니다.</p>
         <button type="submit"
@@ -281,7 +280,7 @@
 
     // 로그인 처리 (기본 ID: ulsan / PW: 2027)
     const AUTH_USER = 'ulsan';
-    const AUTH_PASS = '2027';
+    const AUTH_PASS = 'matera';
 
     function checkAuth() {
       const isAuth = localStorage.getItem('g2b_auth') === '1' || sessionStorage.getItem('g2b_auth') === '1';
