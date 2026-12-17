@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>울산 나라장터 쇼핑몰 납품 대시보드 v3.1</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&display=swap');
+    body { font-family: 'Noto Sans KR', sans-serif; }
+    @media print {
+      body * { visibility: hidden; }
+      #docModalContent, #docModalContent * { visibility: visible; }
+      #docModalContent {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 100%;
+        box-shadow: none !important;
+        border: none !important;
+        padding: 20px !important;
+        margin: 0 !important;
+      }
+      .no-print { display: none !important; }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+
+  <!-- 로그인 잠금 오버레이 -->
+  <div id="loginOverlay" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/90 backdrop-blur-sm p-4">
+    <div class="w-full max-w-md bg-white rounded-2xl shadow-2xl p-8 border border-slate-200">
+      <div class="text-center mb-6">
+        <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-blue-600 text-white text-2xl mb-3 shadow-lg">
+          🔒
+        </div>
+        <h2 class="text-2xl font-bold text-slate-900">울산 나라장터 납품 대시보드</h2>
+        <p class="text-sm text-slate-500 mt-1">접근 권한이 필요한 페이지입니다 (v3.1)</p>
+      </div>
+      <form id="loginForm" class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">아이디 (ID)</label>
+          <input id="loginId" type="text" required placeholder="아이디 입력"
+            class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">비밀번호 (PW)</label>
+          <div class="relative">
+            <input id="loginPw" type="password" required placeholder="비밀번호 입력"
+              class="w-full px-4 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none pr-16" />
+            <button type="button" onclick="togglePw()" class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 hover:text-slate-700 font-medium">
+              보기
+            </button>
+          </div>
+        </div>
+        <div class="flex items-center justify-between text-sm">
+          <label class="inline-flex items-center gap-2 text-slate-600 cursor-pointer">
+            <input id="rememberMe" type="checkbox" class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+            로그인 상태 유지
+          </label>
+          <span class="text-xs text-slate-400">기본: ulsan / 2027</span>
+        </div>
+        <p id="loginError" class="text-sm text-red-600 font-medium hidden">아이디 또는 비밀번호가 올바르지 않습니다.</p>
+        <button type="submit"
+          class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold transition shadow-md">
+          로그인
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 메인 앱 영역 -->
+  <div id="app" class="hidden max-w-7xl mx-auto px-4 sm:px-6 py-6">
+    <!-- 헤더 -->
+    <header class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-6">
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">울산 나라장터 쇼핑몰 납품 대시보드</h1>
+          <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-blue-100 text-blue-700">v3.1</span>
+        </div>
+        <p class="text-sm text-slate-500 mt-1" id="lastUpdatedText">기준 기간: 2026-01-01 ~ 2026-12-17 | 최근 업데이트: 초기 데이터 로드됨</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center gap-2 px-3 py-2 bg-white border border-slate-200 rounded-xl shadow-sm text-xs">
+          <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" id="autoDot"></span>
+          <span class="text-slate-600">다음 갱신(09:00): <strong id="countdown" class="font-mono text-slate-900">--:--:--</strong></span>
+          <button onclick="toggleAutoRefresh()" id="autoToggleBtn" class="ml-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold hover:bg-emerald-100">ON</button>
+        </div>
+
+        <label class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium shadow-sm transition">
+          <span>엑셀(.xlsx) 업로드</span>
+          <input type="file" id="excelInput" accept=".xlsx,.xls" class="hidden" onchange="handleExcelUpload(event)" />
+        </label>
+
+        <button onclick="openApiModal()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-sm font-medium shadow-sm transition">
+          API 설정
+        </button>
+
+        <button onclick="logout()" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium shadow-sm transition">
+          로그아웃
+        </button>
+      </div>
+    </header>
+
+    <!-- 탭 네비게이션 -->
+    <div class="flex gap-2 mb-6 border-b border-slate-200 pb-3 overflow-x-auto">
+      <button onclick="switchTab('overview')" id="tab-overview" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-blue-600 text-white shadow-sm whitespace-nowrap">
+        종합 현황 & 순위
+      </button>
+      <button onclick="switchTab('recent')" id="tab-recent" class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-white text-slate-600 border border-slate-200 hover:bg-slate-100 whitespace-nowrap">
+        최근 신규 계약 상세 (분할납품요구서)
+      </button>
+    </div>
+
+    <!-- 탭 1: 종합 현황 & 순위 -->
+    <div id="view-overview" class="space-y-6">
+      <!-- KPI 카드 -->
+      <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">실질 누적금액 (납품증감)</p>
+          <p class="text-2xl font-bold text-slate-900 mt-1" id="kpiNet">-</p>
+          <p class="text-xs text-slate-400 mt-1">취소·변경 반영 실질액</p>
+        </div>
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">원계약 누적금액 (납품금액)</p>
+          <p class="text-2xl font-bold text-blue-600 mt-1" id="kpiGross">-</p>
+          <p class="text-xs text-slate-400 mt-1">증감 반영 전 총액</p>
+        </div>
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">참여 업체 수</p>
+          <p class="text-2xl font-bold text-slate-900 mt-1" id="kpiCompanies">-</p>
+          <p class="text-xs text-emerald-600 font-medium mt-1" id="kpiUlsan">-</p>
+        </div>
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <p class="text-xs font-medium text-slate-500">총 납품 건수</p>
+          <p class="text-2xl font-bold text-slate-900 mt-1" id="kpiCount">-</p>
+          <p class="text-xs text-slate-400 mt-1" id="kpiAvg">-</p>
+        </div>
+      </section>
+
+      <!-- 차트 영역 -->
+      <section class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div class="lg:col-span-2 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+            <h2 class="text-base font-bold text-slate-900">상위 10개 업체 누적 금액 (단위: 백만원)</h2>
+            <div class="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs">
+              <button onclick="setChartMode('net_amount')" id="btnChartNet" class="px-3 py-1 rounded-md bg-white text-blue-700 font-semibold shadow-sm">납품증감</button>
+              <button onclick="setChartMode('gross_amount')" id="btnChartGross" class="px-3 py-1 rounded-md text-slate-600 font-medium">납품금액</button>
+            </div>
+          </div>
+          <div class="h-80">
+            <canvas id="barChart"></canvas>
+          </div>
+        </div>
+        <div class="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm">
+          <h2 class="text-base font-bold text-slate-900 mb-4">상위 5개 업체 점유율</h2>
+          <div class="h-80 flex items-center justify-center">
+            <canvas id="doughnutChart"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- 검색 & 순위 테이블 -->
+      <section class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-center gap-2 flex-wrap">
+            <input id="searchInput" type="text" oninput="renderTable()" placeholder="업체명 또는 소재지 검색..."
+              class="w-60 px-3.5 py-2 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
+            <label class="inline-flex items-center gap-1.5 text-sm text-slate-600 cursor-pointer ml-1">
+              <input id="ulsanOnly" type="checkbox" onchange="renderTable()" class="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+              울산 지역 업체만 보기
+            </label>
+          </div>
+          <div class="flex items-center gap-2 text-sm">
+            <span class="text-slate-500">정렬:</span>
+            <select id="sortSelect" onchange="renderTable()" class="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-sm outline-none">
+              <option value="net_amount">납품증감금액순</option>
+              <option value="gross_amount">납품금액순</option>
+              <option value="count">납품건수순</option>
+              <option value="projects">사업수순</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left">
+            <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+              <tr>
+                <th class="px-4 py-3 text-center w-16">순위</th>
+                <th class="px-4 py-3">업체명</th>
+                <th class="px-4 py-3">소재지</th>
+                <th class="px-4 py-3 text-right">납품증감금액 (원)</th>
+                <th class="px-4 py-3 text-right">납품금액 (원)</th>
+                <th class="px-4 py-3 text-center">납품건수</th>
+                <th class="px-4 py-3 text-center">사업수</th>
+                <th class="px-4 py-3 text-right">비중</th>
+              </tr>
+            </thead>
+            <tbody id="rankingBody" class="divide-y divide-slate-100"></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <!-- 탭 2: 최근 신규 계약 상세 -->
+    <div id="view-recent" class="hidden space-y-4">
+      <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">최근 일자별 신규 계약 내역</h2>
+          <p class="text-xs text-slate-500 mt-0.5">각 계약 카드의 [분할납품요구서 보기]를 클릭하면 상세 내역서 팝업 및 인쇄/PDF 저장이 가능합니다.</p>
+        </div>
+        <div id="dateFilters" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <div id="recentCards" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </div>
+  </div>
+
+  <!-- 준 분할납품요구서 모달 -->
+  <div id="docModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 overflow-y-auto">
+    <div id="docModalContent" class="bg-white w-full max-w-3xl rounded-2xl shadow-2xl border border-slate-300 overflow-hidden my-8">
+      <div class="bg-slate-800 text-white px-6 py-4 flex items-center justify-between no-print">
+        <span class="font-semibold text-sm">준(準) 분할납품요구서 상세 뷰어</span>
+        <button onclick="closeDocModal()" class="text-slate-300 hover:text-white text-xl leading-none">&times;</button>
+      </div>
+      <div class="p-6 sm:p-8 space-y-6" id="docBody"></div>
+      <div class="px-6 py-4 bg-slate-50 border-t border-slate-200 flex flex-wrap justify-between items-center gap-2 no-print">
+        <button onclick="copyAndGoG2b()" class="px-4 py-2 rounded-xl bg-blue-50 text-blue-700 hover:bg-blue-100 text-sm font-semibold transition">
+          사업명 복사 & 나라장터 바로가기 ↗
+        </button>
+        <div class="flex gap-2">
+          <button onclick="window.print()" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-semibold transition">
+            인쇄 / PDF 저장
+          </button>
+          <button onclick="closeDocModal()" class="px-4 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 text-sm font-medium transition">
+            닫기
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- API 설정 모달 -->
+  <div id="apiModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+    <div class="bg-white w-full max-w-md rounded-2xl shadow-2xl border border-slate-200 p-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="text-lg font-bold text-slate-900">공공데이터포털 API 설정</h3>
+        <button onclick="closeApiModal()" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
+      </div>
+      <p class="text-xs text-slate-500 mb-4 leading-relaxed">
+        브라우저 보안(CORS) 및 인증키 보호를 위해 실제 24시간 자동 갱신은 <strong>GitHub Actions(fetch_g2b.py)</strong>에서 수행하는 것을 권장합니다. 아래 키는 현재 브라우저에만 임시 저장됩니다.
+      </p>
+      <div class="space-y-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">일반 인증키 (Decoding)</label>
+          <input id="apiKeyInput" type="password" placeholder="인증키 입력"
+            class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button onclick="closeApiModal()" class="px-4 py-2 rounded-xl border border-slate-300 text-sm text-slate-600 hover:bg-slate-50">취소</button>
+          <button onclick="saveApiKey()" class="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold">저장</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // 초기 내장 데이터 (2026-01-01 ~ 2026-12-17 울산광역시)
+    let companiesData = [{"업체명":"주식회사 비알인포텍","net_amount":989852000,"gross_amount":1449462000,"count":77,"projects":49,"location":"인천광역시 연수구","rank":1},{"업체명":"주식회사 포딕스","net_amount":658347000,"gross_amount":658855000,"count":14,"projects":9,"location":"서울특별시 구로구","rank":2},{"업체명":"이노뎁(주)","net_amount":408376200,"gross_amount":408376200,"count":20,"projects":15,"location":"서울특별시 금천구","rank":3},{"업체명":"주식회사 에이치앤티","net_amount":386489000,"gross_amount":398069000,"count":65,"projects":38,"location":"울산광역시 울주군","rank":4},{"업체명":"주식회사 인텔리빅스","net_amount":274644000,"gross_amount":274644000,"count":6,"projects":4,"location":"서울특별시 서초구","rank":5},{"업체명":"주식회사 지인테크","net_amount":251645000,"gross_amount":251645000,"count":13,"projects":10,"location":"경기도 안산시 단원구","rank":6},{"업체명":"주식회사 세오","net_amount":246093000,"gross_amount":246093000,"count":8,"projects":8,"location":"경기도 안양시 동안구","rank":7},{"업체명":"주식회사 두나우","net_amount":209910000,"gross_amount":209910000,"count":14,"projects":5,"location":"울산광역시 울주군","rank":8},{"업체명":"주식회사 홍석","net_amount":178142000,"gross_amount":178142000,"count":17,"projects":14,"location":"전북특별자치도 익산시","rank":9},{"업체명":"주식회사 파로스","net_amount":173583000,"gross_amount":173583000,"count":5,"projects":5,"location":"전남광주통합특별시 북구","rank":10},{"업체명":"주식회사 한국아이티에스","net_amount":158010000,"gross_amount":161990000,"count":7,"projects":6,"location":"경상북도 경산시","rank":11},{"업체명":"주식회사 디투제이","net_amount":141260000,"gross_amount":141260000,"count":17,"projects":9,"location":"울산광역시 울주군","rank":12},{"업체명":"주식회사 명광","net_amount":137011000,"gross_amount":137011000,"count":9,"projects":1,"location":"대전광역시 유성구","rank":13},{"업체명":"주식회사 제이한테크","net_amount":136720000,"gross_amount":136720000,"count":4,"projects":3,"location":"인천광역시 부평구","rank":14},{"업체명":"(주)온브랜딩","net_amount":131550000,"gross_amount":131550000,"count":15,"projects":10,"location":"울산광역시 중구","rank":15},{"업체명":"대성아이넷주식회사","net_amount":122411600,"gross_amount":143461200,"count":24,"projects":11,"location":"울산광역시 울주군","rank":16},{"업체명":"사단법인장애인동반성장협회","net_amount":99750000,"gross_amount":99750000,"count":1,"projects":1,"location":"서울특별시 금천구","rank":17},{"업체명":"주식회사 아이엔아이","net_amount":86595000,"gross_amount":86595000,"count":6,"projects":4,"location":"경기도 안양시 동안구","rank":18},{"업체명":"주식회사 리더캠","net_amount":64800000,"gross_amount":64800000,"count":1,"projects":1,"location":"부산광역시 강서구","rank":19},{"업체명":"주식회사 에이치엔엠","net_amount":59900000,"gross_amount":59900000,"count":6,"projects":4,"location":"서울특별시 강서구","rank":20},{"업체명":"주식회사 오티에스","net_amount":56896000,"gross_amount":56896000,"count":1,"projects":1,"location":"대전광역시 서구","rank":21},{"업체명":"주식회사 에스카","net_amount":53148000,"gross_amount":53148000,"count":3,"projects":2,"location":"경기도 안양시 동안구","rank":22},{"업체명":"주식회사 펜타게이트","net_amount":30000000,"gross_amount":30000000,"count":1,"projects":1,"location":"인천광역시 남동구","rank":23},{"업체명":"주식회사 솔디아","net_amount":25627000,"gross_amount":29491000,"count":7,"projects":6,"location":"경기도 안양시 동안구","rank":24},{"업체명":"한국씨텍(주)","net_amount":24068000,"gross_amount":24068000,"count":1,"projects":1,"location":"서울특별시 금천구","rank":25},{"업체명":"주식회사 시큐인포","net_amount":19193000,"gross_amount":19193000,"count":3,"projects":3,"location":"경기도 과천시","rank":26},{"업체명":"(주)애니씨앤에스","net_amount":18295200,"gross_amount":18295200,"count":7,"projects":3,"location":"서울특별시 강서구","rank":27},{"업체명":"주식회사 웹게이트","net_amount":18009000,"gross_amount":18009000,"count":1,"projects":1,"location":"경기도 군포시","rank":28},{"업체명":"주식회사 두원전자통신","net_amount":17745000,"gross_amount":17745000,"count":2,"projects":2,"location":"경기도 부천시 오정구","rank":29},{"업체명":"주식회사 다누시스","net_amount":17540000,"gross_amount":17540000,"count":1,"projects":1,"location":"경기도 광명시","rank":30},{"업체명":"주식회사텔레비트","net_amount":12650000,"gross_amount":12650000,"count":2,"projects":2,"location":"경상남도 진주시","rank":31},{"업체명":"주식회사 지니가치","net_amount":11935000,"gross_amount":11935000,"count":3,"projects":3,"location":"경기도 안양시 만안구","rank":32},{"업체명":"주식회사 에프아이티","net_amount":10770000,"gross_amount":10770000,"count":3,"projects":3,"location":"울산광역시 중구","rank":33},{"업체명":"(주)비엔에스테크","net_amount":10640000,"gross_amount":16016000,"count":3,"projects":2,"location":"경기도 성남시 중원구","rank":34},{"업체명":"주식회사 대진정보통신","net_amount":5500000,"gross_amount":5500000,"count":2,"projects":2,"location":"경기도 안성시","rank":35},{"업체명":"(주)피플앤드테크놀러지","net_amount":5141000,"gross_amount":5141000,"count":1,"projects":1,"location":"서울특별시 강남구","rank":36},{"업체명":"보은전자방송통신(주)","net_amount":4400000,"gross_amount":4400000,"count":1,"projects":1,"location":"서울특별시 강서구","rank":37},{"업체명":"(주)앤다스","net_amount":2703000,"gross_amount":2703000,"count":1,"projects":1,"location":"서울특별시 송파구","rank":38},{"업체명":"주식회사 아이즈온솔루션","net_amount":2698000,"gross_amount":2698000,"count":1,"projects":1,"location":"서울특별시 구로구","rank":39},{"업체명":"주식회사 포커스에이아이","net_amount":2608500,"gross_amount":5217000,"count":3,"projects":2,"location":"경기도 안양시 동안구","rank":40},{"업체명":"주식회사 티제이원","net_amount":1211000,"gross_amount":1211000,"count":1,"projects":1,"location":"서울특별시 금천구","rank":41},{"업체명":"주식회사 진명아이앤씨","net_amount":773500,"gross_amount":773500,"count":1,"projects":1,"location":"대구광역시 달성군","rank":42},{"업체명":"(주)엔제이정보통신","net_amount":0,"gross_amount":2800000,"count":2,"projects":1,"location":"경기도 오산시","rank":43}];
+    let recentContractsData = [{"납품요구일자":20261216,"업체명":"주식회사 에이치앤티","계약시점 업체소재시군구":"울산광역시 울주군","수요기관":"경찰청 울산광역시경찰청 울산동부경찰서","납품요구명":"방어진지구대 CCTV 장비 및 네트워크시스템 조달 구입","계약단가":"4,000,000","납품단가":4000000,"단위":"조","납품수량":1,"납품금액":4000000,"납품증감수량":1,"납품증감금액":4000000},{"납품요구일자":20261216,"업체명":"주식회사 에이치앤티","계약시점 업체소재시군구":"울산광역시 울주군","수요기관":"경찰청 울산광역시경찰청 울산동부경찰서","납품요구명":"방어진지구대 CCTV 장비 및 네트워크시스템 조달 구입","계약단가":"1,737,000","납품단가":1737000,"단위":"조","납품수량":1,"납품금액":1737000,"납품증감수량":1,"납품증감금액":1737000},{"납품요구일자":20261216,"업체명":"(주)온브랜딩","계약시점 업체소재시군구":"울산광역시 중구","수요기관":"울산광역시 북구 강동동","납품요구명":"강동동행정복지센터 내 CCTV 구입 설치","계약단가":"6,850,000","납품단가":6850000,"단위":"조","납품수량":1,"납품금액":6850000,"납품증감수량":1,"납품증감금액":6850000},{"납품요구일자":20261216,"업체명":"(주)온브랜딩","계약시점 업체소재시군구":"울산광역시 중구","수요기관":"울산광역시 북구 강동동","납품요구명":"강동동행정복지센터 내 CCTV 구입 설치","계약단가":"650,000","납품단가":650000,"단위":"조","납품수량":2,"납품금액":1300000,"납품증감수량":2,"납품증감금액":1300000},{"납품요구일자":20261216,"업체명":"주식회사 디투제이","계약시점 업체소재시군구":"울산광역시 울주군","수요기관":"울산광역시","납품요구명":"온산국가산단(제4분구)완충저류시설설치(정보통신)관급자재(CCTV)영상감시","계약단가":"8,140,000","납품단가":8140000,"단위":"조","납품수량":1,"납품금액":8140000,"납품증감수량":1,"납품증감금액":8140000},{"납품요구일자":20261216,"업체명":"주식회사 디투제이","계약시점 업체소재시군구":"울산광역시 울주군","수요기관":"울산광역시","납품요구명":"온산국가산단(제4분구)완충저류시설설치(정보통신)관급자재(CCTV)영상감시","계약단가":"4,530,000","납품단가":4530000,"단위":"조","납품수량":4,"납품금액":18120000,"납품증감수량":4,"납품증감금액":18120000},{"납품요구일자":20261216,"업체명":"주식회사 비알인포텍","계약시점 업체소재시군구":"인천광역시 연수구","수요기관":"울산광역시","납품요구명":"온산국가산단(제4분구) 완충저류시설 설치사업(정보통신) 관급(금속기둥","계약단가":"3,411,000","납품단가":3411000,"단위":"조","납품수량":2,"납품금액":6822000,"납품증감수량":2,"납품증감금액":6822000},{"납품요구일자":20261216,"업체명":"주식회사 에이치앤티","계약시점 업체소재시군구":"울산광역시 울주군","수요기관":"울산광역시 종합건설본부","납품요구명":"다전터널 외 3개소 영상감시장치 교체 수리","계약단가":"2,350,000","납품단가":2350000,"단위":"조","납품수량":1,"납품금액":2350000,"납품증감수량":1,"납품증감금액":2350000},{"납품요구일자":20261216,"업체명":"주식회사 에이치앤티","계약시점 업체소재시군구":"울산광역시 울주군","수요기관":"울산광역시 종합건설본부","납품요구명":"다전터널 외 3개소 영상감시장치 교체 수리","계약단가":"3,700,000","납품단가":3700000,"단위":"조","납품수량":2,"납품금액":7400000,"납품증감수량":2,"납품증감금액":7400000},{"납품요구일자":20261204,"업체명":"주식회사 지인테크","계약시점 업체소재시군구":"경기도 안산시 단원구","수요기관":"울산광역시 울주군","납품요구명":"공영주차장(구영공원, 대리) 옥상 CCTV 구매","계약단가":"1,445,000","납품단가":1445000,"단위":"조","납품수량":1,"납품금액":1445000,"납품증감수량":1,"납품증감금액":1445000},{"납품요구일자":20261204,"업체명":"주식회사 에이치앤티","계약시점 업체소재시군구":"울산광역시 울주군","수요기관":"울산광역시 울주군","납품요구명":"먹거리통합지원센터건립공사(통신) 영상감시장치(신규추가구매)","계약단가":"1,500,000","납품단가":1500000,"단위":"조","납품수량":1,"납품금액":1500000,"납품증감수량":1,"납품증감금액":1500000},{"납품요구일자":20261204,"업체명":"주식회사 에이치앤티","계약시점 업체소재시군구":"울산광역시 울주군","수요기관":"울산광역시 울주군","납품요구명":"공영주차장(구영공원, 대리) 옥상 CCTV 구매","계약단가":"2,350,000","납품단가":2350000,"단위":"조","납품수량":4,"납품금액":9400000,"납품증감수량":4,"납품증감금액":9400000},{"납품요구일자":20261204,"업체명":"주식회사 비알인포텍","계약시점 업체소재시군구":"인천광역시 연수구","수요기관":"울산광역시 종합건설본부","납품요구명":"태화강 은하수다리 방재시설물 설치사업 관급자재 구매(영상감시장치등9종","계약단가":"1,172,000","납품단가":1172000,"단위":"대","납품수량":1,"납품금액":1172000,"납품증감수량":1,"납품증감금액":1172000},{"납품요구일자":20261204,"업체명":"주식회사 두원전자통신","계약시점 업체소재시군구":"경기도 부천시 오정구","수요기관":"울산광역시","납품요구명":"온산하수처리구역 차집관로 부설사업 관급자재(CCTV장비7종)","계약단가":"4,836,000","납품단가":4836000,"단위":"조","납품수량":1,"납품금액":4836000,"납품증감수량":1,"납품증감금액":4836000},{"납품요구일자":20261203,"업체명":"주식회사 에이치앤티","계약시점 업체소재시군구":"울산광역시 울주군","수요기관":"경찰청 울산광역시경찰청 울산동부경찰서","납품요구명":"남목파출소 CCTV 장비 및 네트워크시스템 조달 구입","계약단가":"4,000,000","납품단가":4000000,"단위":"조","납품수량":1,"납품금액":4000000,"납품증감수량":1,"납품증감금액":4000000},{"납품요구일자":20261203,"업체명":"주식회사 에이치앤티","계약시점 업체소재시군구":"울산광역시 울주군","수요기관":"경찰청 울산광역시경찰청 울산동부경찰서","납품요구명":"남목파출소 CCTV 장비 및 네트워크시스템 조달 구입","계약단가":"1,737,000","납품단가":1737000,"단위":"조","납품수량":1,"납품금액":1737000,"납품증감수량":1,"납품증감금액":1737000},{"납품요구일자":20261203,"업체명":"주식회사 세오","계약시점 업체소재시군구":"경기도 안양시 동안구","수요기관":"울산광역시","납품요구명":"울산대공원 소풍마루 CCTV 설치공사 관급자재(영상감시장치) 구매","계약단가":"1,750,000","납품단가":1750000,"단위":"조","납품수량":12,"납품금액":21000000,"납품증감수량":12,"납품증감금액":21000000},{"납품요구일자":20261202,"업체명":"이노뎁(주)","계약시점 업체소재시군구":"서울특별시 금천구","수요기관":"경찰청 울산광역시경찰청 울산동부경찰서","납품요구명":"문서고 CCTV 고정카메라 1조(부품 포함) 조달 구입 계획","계약단가":"1,330,800","납품단가":1330800,"단위":"조","납품수량":1,"납품금액":1330800,"납품증감수량":1,"납품증감금액":1330800},{"납품요구일자":20261202,"업체명":"주식회사 포딕스","계약시점 업체소재시군구":"서울특별시 구로구","수요기관":"울산광역시 울주군","납품요구명":"문화유산 보호 CCTV 구매 및 설치 교체","계약단가":"6,234,000","납품단가":6234000,"단위":"조","납품수량":1,"납품금액":6234000,"납품증감수량":1,"납품증감금액":6234000},{"납품요구일자":20261202,"업체명":"주식회사 포딕스","계약시점 업체소재시군구":"서울특별시 구로구","수요기관":"울산광역시 울주군","납품요구명":"문화유산 보호 CCTV 구매 및 설치 교체","계약단가":"4,219,000","납품단가":4219000,"단위":"조","납품수량":2,"납품금액":8438000,"납품증감수량":2,"납품증감금액":8438000},{"납품요구일자":20261202,"업체명":"(주)비엔에스테크","계약시점 업체소재시군구":"경기도 성남시 중원구","수요기관":"울산광역시 울주군","납품요구명":"문화유산 보호 CCTV 구매 및 설치 교체","계약단가":"2,660,000","납품단가":2660000,"단위":"조","납품수량":4,"납품금액":10640000,"납품증감수량":4,"납품증감금액":10640000},{"납품요구일자":20261202,"업체명":"주식회사 포딕스","계약시점 업체소재시군구":"서울특별시 구로구","수요기관":"울산광역시 울주군","납품요구명":"문화유산 보호 CCTV 구매 및 설치 교체","계약단가":"883,000","납품단가":883000,"단위":"조","납품수량":10,"납품금액":8830000,"납품증감수량":10,"납품증감금액":8830000},{"납품요구일자":20261202,"업체명":"주식회사 아이엔아이","계약시점 업체소재시군구":"경기도 안양시 동안구","수요기관":"한국수력원자력(주) 새울원자력본부","납품요구명":"새울본부 직원사택 통신공사용 CCTV 및 네트워크 설비 구매","계약단가":"1,762,000","납품단가":1762000,"단위":"조","납품수량":20,"납품금액":35240000,"납품증감수량":20,"납품증감금액":35240000},{"납품요구일자":20261202,"업체명":"주식회사 아이엔아이","계약시점 업체소재시군구":"경기도 안양시 동안구","수요기관":"한국수력원자력(주) 새울원자력본부","납품요구명":"새울본부 직원사택 통신공사용 CCTV 및 네트워크 설비 구매","계약단가":"4,930,000","납품단가":4930000,"단위":"조","납품수량":1,"납품금액":4930000,"납품증감수량":1,"납품증감금액":4930000},{"납품요구일자":20261202,"업체명":"주식회사 아이엔아이","계약시점 업체소재시군구":"경기도 안양시 동안구","수요기관":"한국수력원자력(주) 새울원자력본부","납품요구명":"새울본부 직원사택 통신공사용 CCTV 및 네트워크 설비 구매","계약단가":"4,620,000","납품단가":4620000,"단위":"조","납품수량":1,"납품금액":4620000,"납품증감수량":1,"납품증감금액":4620000},{"납품요구일자":20261201,"업체명":"주식회사 한국아이티에스","계약시점 업체소재시군구":"경상북도 경산시","수요기관":"한국석유공사","납품요구명":"거제지사 방호용 CCTV 구매(설치포함)","계약단가":"3,990,000","납품단가":3990000,"단위":"조","납품수량":8,"납품금액":31920000,"납품증감수량":8,"납품증감금액":31920000}];
+
+    let chartMode = 'net_amount';
+    let barChartInstance = null;
+    let doughnutChartInstance = null;
+    let autoRefreshOn = true;
+    let selectedDateFilter = 'ALL';
+    let currentDocProjectName = '';
+
+    // 로그인 처리 (기본 ID: ulsan / PW: 2027)
+    const AUTH_USER = 'ulsan';
+    const AUTH_PASS = '2027';
+
+    function checkAuth() {
+      const isAuth = localStorage.getItem('g2b_auth') === '1' || sessionStorage.getItem('g2b_auth') === '1';
+      if (isAuth) {
+        document.getElementById('loginOverlay').classList.add('hidden');
+        document.getElementById('app').classList.remove('hidden');
+        initDashboard();
+      }
+    }
+
+    document.getElementById('loginForm').addEventListener('submit', function(e) {
+      e.preventDefault();
+      const id = document.getElementById('loginId').value.trim();
+      const pw = document.getElementById('loginPw').value;
+      const remember = document.getElementById('rememberMe').checked;
+      if (id === AUTH_USER && pw === AUTH_PASS) {
+        if (remember) localStorage.setItem('g2b_auth', '1');
+        else sessionStorage.setItem('g2b_auth', '1');
+        document.getElementById('loginError').classList.add('hidden');
+        document.getElementById('loginOverlay').classList.add('hidden');
+        document.getElementById('app').classList.remove('hidden');
+        initDashboard();
+      } else {
+        document.getElementById('loginError').classList.remove('hidden');
+      }
+    });
+
+    function logout() {
+      localStorage.removeItem('g2b_auth');
+      sessionStorage.removeItem('g2b_auth');
+      location.reload();
+    }
+
+    function togglePw() {
+      const el = document.getElementById('loginPw');
+      el.type = el.type === 'password' ? 'text' : 'password';
+    }
+
+    function formatWon(n) {
+      return Number(n || 0).toLocaleString('ko-KR');
+    }
+
+    function formatDate(d) {
+      const s = String(d || '');
+      if (s.length === 8) return `${s.slice(0,4)}-${s.slice(4,6)}-${s.slice(6,8)}`; return s; }  function initDashboard() { renderKPIs(); renderCharts(); renderTable(); renderDateFilters(); renderRecentCards(); updateCountdown(); setInterval(updateCountdown, 1000);  // GitHub Pages 배포 시 data.json 자동 로드 시도 fetch('./data.json?t=' + Date.now()) .then(r => r.ok ? r.json() : null) .then(data => { if (data && Array.isArray(data.companies) && data.companies.length > 0) { companiesData = data.companies; if (Array.isArray(data.recent_contracts)) recentContractsData = data.recent_contracts; document.getElementById('lastUpdatedText').textContent = `기준 기간: ${data.period || '최신'} | 자동 업데이트: ${data.updated_at \vert{}\vert{} '방금'}`; renderKPIs(); renderCharts(); renderTable(); renderDateFilters(); renderRecentCards(); } }) .catch(() => {}); }  function renderKPIs() { const totalNet = companiesData.reduce((s, c) => s + Number(c.net_amount \vert{}\vert{} 0), 0); const totalGross = companiesData.reduce((s, c) => s + Number(c.gross_amount \vert{}\vert{} 0), 0); const totalCount = companiesData.reduce((s, c) => s + Number(c.count \vert{}\vert{} 0), 0); const ulsanCount = companiesData.filter(c => (c.location \vert{}\vert{} '').includes('울산')).length;  document.getElementById('kpiNet').textContent = (totalNet / 100000000).toFixed(2) + '억원'; document.getElementById('kpiGross').textContent = (totalGross / 100000000).toFixed(2) + '억원'; document.getElementById('kpiCompanies').textContent = companiesData.length + '개사'; document.getElementById('kpiUlsan').textContent = `울산 소재 업체 ${ulsanCount}개사 포함`;
+      document.getElementById('kpiCount').textContent = formatWon(totalCount) + '건';
+      document.getElementById('kpiAvg').textContent = totalCount ? `건당 평균 ${(totalNet / totalCount / 10000).toFixed(0)}만원` : '-'; }  function setChartMode(mode) { chartMode = mode; document.getElementById('btnChartNet').className = mode === 'net_amount' ? 'px-3 py-1 rounded-md bg-white text-blue-700 font-semibold shadow-sm' : 'px-3 py-1 rounded-md text-slate-600 font-medium'; document.getElementById('btnChartGross').className = mode === 'gross_amount' ? 'px-3 py-1 rounded-md bg-white text-blue-700 font-semibold shadow-sm' : 'px-3 py-1 rounded-md text-slate-600 font-medium'; renderCharts(); }  function renderCharts() { const sorted = [...companiesData].sort((a, b) => b[chartMode] - a[chartMode]); const top10 = sorted.slice(0, 10); const labels = top10.map(c => c['업체명']); const values = top10.map(c => +(c[chartMode] / 1000000).toFixed(1)); const bgColors = top10.map(c => (c.location \vert{}\vert{} '').includes('울산') ? '#10b981' : '#3b82f6');  if (barChartInstance) barChartInstance.destroy(); barChartInstance = new Chart(document.getElementById('barChart'), { type: 'bar', data: { labels, datasets: [{ label: chartMode === 'net_amount' ? '납품증감금액 (백만원)' : '납품금액 (백만원)', data: values, backgroundColor: bgColors, borderRadius: 6 }] }, options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => ` ${ctx.raw.toLocaleString('ko-KR')} 백만원`
+              }
+            }
+          },
+          scales: {
+            x: { grid: { color: '#f1f5f9' } },
+            y: { grid: { display: false } }
+          }
+        }
+      });
+
+      const top5 = sorted.slice(0, 5);
+      const restSum = sorted.slice(5).reduce((s, c) => s + Number(c[chartMode] || 0), 0);
+      const dLabels = [...top5.map(c => c['업체명']), '기타 업체'];
+      const dValues = [...top5.map(c => +(c[chartMode] / 1000000).toFixed(1)), +(restSum / 1000000).toFixed(1)];
+
+      if (doughnutChartInstance) doughnutChartInstance.destroy();
+      doughnutChartInstance = new Chart(document.getElementById('doughnutChart'), {
+        type: 'doughnut',
+        data: {
+          labels: dLabels,
+          datasets: [{
+            data: dValues,
+            backgroundColor: ['#2563eb', '#3b82f6', '#60a5fa', '#10b981', '#8b5cf6', '#cbd5e1']
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } }
+          }
+        }
+      });
+    }
+
+    function renderTable() {
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const ulsanOnly = document.getElementById('ulsanOnly').checked;
+      const sortBy = document.getElementById('sortSelect').value;
+
+      const totalNet = companiesData.reduce((s, c) => s + Number(c.net_amount || 0), 0) || 1;
+      let list = companiesData.filter(c => {
+        const matchQ = !q || (c['업체명'] || '').toLowerCase().includes(q) || (c.location || '').toLowerCase().includes(q);
+        const matchU = !ulsanOnly || (c.location || '').includes('울산');
+        return matchQ && matchU;
+      });
+      list.sort((a, b) => (b[sortBy] || 0) - (a[sortBy] || 0));
+
+      const tbody = document.getElementById('rankingBody');
+      tbody.innerHTML = list.map((c, idx) => {
+        const isUlsan = (c.location || '').includes('울산');
+        const share = ((c.net_amount / totalNet) * 100).toFixed(2);
+        return `
+          <tr class="hover:bg-slate-50 transition">
+            <td class="px-4 py-3 text-center font-bold ${idx < 3 ? 'text-blue-600' : 'text-slate-500'}">${idx + 1}</td>
+            <td class="px-
